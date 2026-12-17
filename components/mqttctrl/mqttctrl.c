@@ -136,11 +136,16 @@ static void publish_state(void)
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) rssi = ap.rssi;
 
-    // Per-slot current displayed temperature (or "unknown") and echoed input.
+    // Per-slot current displayed temperature (or "None") and echoed input.
+    // Every reading here feeds a numeric HA sensor (unit / dev_cla set): HA
+    // rejects "unknown" with a ValueError, and if that happens on the
+    // availability "online" transition the entity sticks at unavailable. "None"
+    // (exact, capital N) is the payload HA's MQTT sensor maps to the unknown
+    // state. /api/state (control.c) keeps "unknown": the web UI tests for it.
     char t0[12], t1[12], in0[12], in1[12];
     int16_t cv;
-    if (temps_get(0, &cv)) fmt_centi(cv, t0, sizeof(t0)); else snprintf(t0, sizeof(t0), "unknown");
-    if (temps_get(1, &cv)) fmt_centi(cv, t1, sizeof(t1)); else snprintf(t1, sizeof(t1), "unknown");
+    if (temps_get(0, &cv)) fmt_centi(cv, t0, sizeof(t0)); else snprintf(t0, sizeof(t0), "None");
+    if (temps_get(1, &cv)) fmt_centi(cv, t1, sizeof(t1)); else snprintf(t1, sizeof(t1), "None");
     fmt_centi(s_temp_in[0], in0, sizeof(in0));
     fmt_centi(s_temp_in[1], in1, sizeof(in1));
     char off0[12], off1[12];
@@ -179,7 +184,7 @@ static void publish_state(void)
     for (int i = 0; i < nd; i++) {
         char tv[12];
         if (dinfo[i].valid) fmt_centi(dinfo[i].centi, tv, sizeof(tv));
-        else snprintf(tv, sizeof(tv), "unknown");
+        else snprintf(tv, sizeof(tv), "None");   // HA: unknown (see above)
         char de[64];
         snprintf(de, sizeof(de), "%s\"%s\":\"%s\"", i ? "," : "", dinfo[i].rom, tv);
         strlcat(dsobj, de, sizeof(dsobj));
@@ -188,7 +193,8 @@ static void publish_state(void)
     char alstat[24];
     alarm_status_str(&c, &lt, alstat, sizeof(alstat));
 
-    // Assigned Shelly MAC per slot (or "") and its battery % (or "unknown").
+    // Assigned Shelly MAC per slot (or "") and its battery % (or "None"; the
+    // battery entity is numeric too, see the temperature note above).
     char mac0[18] = "", mac1[18] = "";
     static const uint8_t zmac[6] = {0};
     if (memcmp(c.shelly_mac[0], zmac, 6) != 0)
@@ -201,8 +207,8 @@ static void publish_state(void)
                  c.shelly_mac[1][3], c.shelly_mac[1][4], c.shelly_mac[1][5]);
     char bt0[12], bt1[12];
     int p0 = temps_battery(0), p1 = temps_battery(1);
-    if (p0 < 0) snprintf(bt0, sizeof(bt0), "unknown"); else snprintf(bt0, sizeof(bt0), "%d", p0);
-    if (p1 < 0) snprintf(bt1, sizeof(bt1), "unknown"); else snprintf(bt1, sizeof(bt1), "%d", p1);
+    if (p0 < 0) snprintf(bt0, sizeof(bt0), "None"); else snprintf(bt0, sizeof(bt0), "%d", p0);
+    if (p1 < 0) snprintf(bt1, sizeof(bt1), "None"); else snprintf(bt1, sizeof(bt1), "%d", p1);
 
     char buf[2048];
     int n = snprintf(buf, sizeof(buf),
@@ -476,7 +482,8 @@ static void publish_discovery(void)
             ",\"unit_of_meas\":\"\\u00b0C\",\"dev_cla\":\"temperature\"");
         disc("sensor", suf, nm, suf, ex);
 
-        // Battery of the slot's Shelly sensor (unknown for non-Shelly sources).
+        // Battery of the slot's Shelly sensor. Non-Shelly sources publish "None",
+        // which HA shows as unknown (see publish_state).
         snprintf(suf, sizeof(suf), "temp%d_batt", n);
         snprintf(nm, sizeof(nm), "Temp slot %d battery", n);
         snprintf(ex, sizeof(ex),
