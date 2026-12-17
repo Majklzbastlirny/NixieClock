@@ -46,3 +46,14 @@ CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 # then dropped) until the browser let them go, minutes later. With 16, httpd
 # reaches max_open_sockets first and its LRU purge evicts the oldest idle client.
 CONFIG_LWIP_MAX_SOCKETS=16
+
+# --- TLS trust: Let's Encrypt Gen Y roots -------------------------------------
+# MQTT over TLS checks the broker against the CA bundle (full Mozilla set). The
+# IDF 5.5.3 bundle has ISRG Root X1/X2 but not the Gen Y roots (Root YE = ECDSA,
+# Root YR = RSA, valid 2025-09-03..2045-09-02, from letsencrypt.org/certs/gen-y/).
+# The bundle's verify callback only checks the TOPMOST cert the server sends, so
+# without these a server sending just leaf + YE2 would fail. Appended to the
+# default bundle (not a replacement); the path is relative to the project root.
+# NOTE: an existing "# ... is not set" line in sdkconfig.esp32dev overrides this.
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/letsencrypt-gen-y-roots.pem"

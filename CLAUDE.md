@@ -207,11 +207,19 @@ melody** button. `alarm_is_snoozed()` feeds the colon cue (below).
     TLS -> plain switch. A live switch needs no reboot: esp-mqtt rebuilds its
     transport from the URI scheme in its INIT state, which `mqttctrl_reconnect()`
     reaches.
-  - **Chain:** the bundle's verify callback checks only the TOPMOST cert the
-    server sends, and only when its sole flag is NOT_TRUSTED. So the server's chain
-    must end in a cert whose issuer is in the bundle. Let's Encrypt's Root YE is
-    not in the IDF 5.5.3 bundle. The broker's Caddy also sends YE cross-signed by
-    X2 and X2 cross-signed by X1, which is why it works; a trimmed chain would fail.
+  - **Chain and trusted roots:** the bundle's verify callback checks only the
+    TOPMOST cert the server sends, and only when its sole flag is NOT_TRUSTED, so
+    that cert's issuer must be in the bundle.
+    - The IDF 5.5.3 Mozilla bundle has ISRG Root X1/X2 but not Let's Encrypt's
+      Gen Y roots. So `certs/letsencrypt-gen-y-roots.pem` (Root YE = ECDSA,
+      Root YR = RSA, valid to 2045) is appended through
+      `CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE`. That makes 152 certs; the
+      bundle's MAX_CERTS is 200.
+    - The clock trusts Root YE directly, so a server sending only leaf + YE2
+      works too. The broker's Caddy still sends YE cross-signed by X2 and X2
+      cross-signed by X1, so live connects anchor at X1.
+    - `sdkconfig.esp32dev` is gitignored, and its `# ... is not set` lines
+      override `sdkconfig.defaults`. Set a new option in both files.
   - **No date check:** `MBEDTLS_HAVE_TIME_DATE` is off, so cert dates aren't
     checked and TLS doesn't depend on RTC/SNTP at boot. TLS 1.3 is off too, so the
     broker must accept TLS 1.2.
