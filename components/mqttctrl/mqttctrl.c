@@ -33,6 +33,14 @@ static const char *TAG = "mqttctrl";
 #define STATE_PERIOD_MS 5000                // periodic full-state publish
 #define MAX_ROM_LIST 8                      // discovered DS18B20 ROMs to list
 
+// HA discovery goes out at QoS 0 (still retained). At QoS 1 every config sat in
+// esp-mqtt's outbox until its PUBACK, and PUBACKs aren't read until the connect
+// handler returns, so the ~60-entity burst held ~38 KB at once. Over TLS (which
+// keeps ~33 KB) that took free heap down to 6.6 KB. QoS 0 loses nothing that
+// matters: a message is only dropped if the connection drops, and every
+// reconnect republishes all of discovery.
+#define DISC_QOS 0
+
 // Identifiers/topics, all derived from the STA MAC at start().
 static char s_node[24];     // e.g. "nixie-a1b2c3"
 static char s_base[40];     // e.g. "nixieclock/nixie-a1b2c3"
@@ -284,7 +292,7 @@ static void disc(const char *comp, const char *suffix, const char *name,
         "\"stat_t\":\"%s\",\"val_tpl\":\"{{value_json.%s}}\"%s,%s}",
         name, s_node, suffix, s_avail, s_state, field, extra, s_dev);
 
-    esp_mqtt_client_publish(s_client, topic, buf, 0, 1, true);
+    esp_mqtt_client_publish(s_client, topic, buf, 0, DISC_QOS, true);
 }
 
 // Command-only entity (e.g. a button): no state topic.
@@ -300,7 +308,7 @@ static void disc_cmd(const char *comp, const char *suffix, const char *name,
         "{\"name\":\"%s\",\"uniq_id\":\"%s_%s\",\"avty_t\":\"%s\"%s,%s}",
         name, s_node, suffix, s_avail, extra, s_dev);
 
-    esp_mqtt_client_publish(s_client, topic, buf, 0, 1, true);
+    esp_mqtt_client_publish(s_client, topic, buf, 0, DISC_QOS, true);
 }
 
 // Remove a previously-published discovery entity (retained empty payload), so
@@ -310,7 +318,7 @@ static void disc_remove(const char *comp, const char *suffix)
     char topic[140];
     snprintf(topic, sizeof(topic), "%s/%s/%s/%s/config",
              DISC_PREFIX, comp, s_node, suffix);
-    esp_mqtt_client_publish(s_client, topic, "", 0, 1, true);
+    esp_mqtt_client_publish(s_client, topic, "", 0, DISC_QOS, true);
 }
 
 static void publish_discovery(void)
@@ -566,7 +574,7 @@ static void disc_ds(const char *rom)
         "\"stat_t\":\"%s\",\"val_tpl\":\"{{value_json.ds['%s']}}\","
         "\"unit_of_meas\":\"\\u00b0C\",\"dev_cla\":\"temperature\",%s}",
         rom + 10, s_node, rom, s_avail, s_state, rom, s_dev);
-    esp_mqtt_client_publish(s_client, topic, buf, 0, 1, true);
+    esp_mqtt_client_publish(s_client, topic, buf, 0, DISC_QOS, true);
 }
 
 static void publish_ds_discovery(void)

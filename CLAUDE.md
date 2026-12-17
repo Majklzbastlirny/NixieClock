@@ -26,8 +26,8 @@ pio device monitor      # serial @ 115200
   delete that venv and rebuild with 3.12.
 - **One PlatformIO package lock for all projects** (`~/.platformio/packages.lock`).
   If another project's build is downloading a package, this build sits silently
-  after the "Processing esp32dev" line until that finishes. Downloads have no read
-  timeout. A clean build takes ~11 min.
+  after the "Processing esp32dev" line until that finishes; PlatformIO's own
+  "Took N seconds" then includes the wait. A clean build alone takes ~4 min.
 - **No auto-reset on the board.** Before `upload`, the user must hand-enter
   download mode: hold IO0, tap EN, release IO0. If you flash, tell them to do
   this first. "No serial data received" = they weren't in download mode (or a
@@ -216,11 +216,18 @@ melody** button. `alarm_is_snoozed()` feeds the colon cue (below).
     checked and TLS doesn't depend on RTC/SNTP at boot. TLS 1.3 is off too, so the
     broker must accept TLS 1.2.
   - **Heap:** the log (`/api/log`) has `heap connecting|connected: free, min,
-    largest block`. Measured with WiFi + BLE up on plain MQTT: ~79 KB free, ~77 KB
-    largest block. A handshake needs ~40 KB, including one ~17 KB contiguous block
-    (static `SSL_IN_CONTENT_LEN` 16384). If that ever gets tight,
+    largest block`; `min` is since boot, so web UI "Test MQTT" (a reconnect) shows
+    what the previous connect + discovery cost. Measured 2026-12-17, WiFi + BLE up:
+    plain ~79 KB free; TLS keeps ~33 KB, leaving ~46 KB free; the low point across
+    a TLS connect + discovery is ~29 KB. The handshake uses one ~17 KB contiguous
+    block (static `SSL_IN_CONTENT_LEN` 16384). If it ever gets tight,
     `CONFIG_MBEDTLS_DYNAMIC_BUFFER` is the lever. Transport failures log `esp-tls
-    0x.., tls stack -0x.., cert flags, errno`.
+    0x.., tls stack -0x.., cert flags, errno` (0x8001 at boot = DNS before WiFi
+    is up; the 10 s retry connects).
+  - **Discovery is QoS 0 (`DISC_QOS`), keep it that way.** At QoS 1 the ~60
+    retained configs all sat in esp-mqtt's outbox (~38 KB) until their PUBACKs,
+    which aren't read until the connect handler returns. Over TLS that took free
+    heap down to 6.6 KB. QoS 0 publishes are never stored in the outbox.
   - **`POST /api/netset`** always writes `muser`, so a blank one clears the
     username: scripted calls must resend it. `mtls` absent = TLS flag unchanged.
 - **Factory reset** (`netcfg_factory_reset`) erases NVS *and* sets the one-shot
