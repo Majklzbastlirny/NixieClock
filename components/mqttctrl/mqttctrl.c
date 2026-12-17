@@ -23,6 +23,8 @@
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
+#include "esp_crt_bundle.h"
 
 static const char *TAG = "mqttctrl";
 
@@ -47,11 +49,20 @@ static netcfg_t s_nc;
 static char     s_uri[80];
 
 // Build an MQTT config from the current netcfg creds. Refreshes s_nc/s_uri.
+// TLS (mqtts://) checks the server cert against the built-in CA bundle
+// (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE, full set) and the host name, so the host
+// must be the cert's DNS name, not an IP. mbedTLS doesn't check cert dates here
+// (MBEDTLS_HAVE_TIME_DATE off), so a clock without valid time still connects.
 static esp_mqtt_client_config_t build_cfg(void)
 {
     netcfg_get(&s_nc);
-    snprintf(s_uri, sizeof(s_uri), "mqtt://%s:%s", s_nc.mqtt_host, s_nc.mqtt_port);
+    snprintf(s_uri, sizeof(s_uri), "%s://%s:%s",
+             s_nc.mqtt_tls ? "mqtts" : "mqtt", s_nc.mqtt_host, s_nc.mqtt_port);
     esp_mqtt_client_config_t cfg = {
+        // NULL for plain: esp_mqtt_set_config copies it, so a TLS -> plain
+        // switch clears it.
+        .broker.verification.crt_bundle_attach =
+            s_nc.mqtt_tls ? esp_crt_bundle_attach : NULL,
         .broker.address.uri = s_uri,
         .credentials.username = s_nc.mqtt_user,
         .credentials.authentication.password = s_nc.mqtt_pass,
@@ -624,6 +635,18 @@ static void handle_command(const char *topic, int tlen, const char *data, int dl
 }
 
 // --- MQTT events ------------------------------------------------------------
+// Heap snapshot for the log (the clock has no serial). A TLS handshake needs
+// roughly 40 KB, including one ~17 KB contiguous block for the mbedTLS input
+// buffer. "min" is the low-water mark since boot: compare it at "connecting"
+// and "connected" to see what the handshake cost.
+static void log_heap(const char *when)
+{
+    ESP_LOGI(TAG, "heap %s: free %u, min %u, largest block %u", when,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+}
+
 static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                                int32_t event_id, void *event_data)
 {
@@ -631,9 +654,31 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
     esp_mqtt_event_handle_t e = event_data;
 
     switch ((esp_mqtt_event_id_t)event_id) {
+    case MQTT_EVENT_BEFORE_CONNECT:
+        log_heap("connecting");
+        break;
+    case MQTT_EVENT_ERROR:
+        if (e->error_handle &&
+            e->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+            // esp-tls codes: 0x801a = handshake failed, 0x8017 = SSL setup
+            // failed (often out of memory), 0x8001 = DNS lookup failed;
+            // nonzero cert flags = the server cert was rejected.
+            ESP_LOGW(TAG, "transport error: esp-tls 0x%x, tls stack -0x%x, "
+                     "cert flags 0x%x, errno %d",
+                     e->error_handle->esp_tls_last_esp_err,
+                     -e->error_handle->esp_tls_stack_err,
+                     e->error_handle->esp_tls_cert_verify_flags,
+                     e->error_handle->esp_transport_sock_errno);
+        } else if (e->error_handle &&
+                   e->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+            ESP_LOGW(TAG, "broker refused connection (code %d)",
+                     e->error_handle->connect_return_code);
+        }
+        break;
     case MQTT_EVENT_CONNECTED:
         s_connected = true;
-        ESP_LOGI(TAG, "broker connected");
+        ESP_LOGI(TAG, "broker connected (%s)", s_nc.mqtt_tls ? "TLS" : "plain");
+        log_heap("connected");
         esp_mqtt_client_publish(s_client, s_avail, "online", 0, 1, true);
         {
             char sub[60];

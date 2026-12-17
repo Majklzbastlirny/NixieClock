@@ -17,6 +17,10 @@
 #define MQTT_PORT "1883"
 #define MQTT_USER "nixie"
 #define MQTT_PASS "your-mqtt-password"
+// 1 = connect with TLS (mqtts://, usually port 8883). The broker's certificate
+// is checked against the CA bundle built into the firmware, so MQTT_IP must
+// then be the name on that certificate, not an IP address.
+#define MQTT_TLS  0
 
 // Web UI login (HTTP Basic auth). It guards the whole web UI, the REST API and
 // the firmware upload. Unlike WiFi/MQTT this is ALWAYS taken from here (not

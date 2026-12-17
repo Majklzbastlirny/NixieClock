@@ -153,9 +153,11 @@ static const char PAGE[] =
 "<label>WiFi password <input id='n_pass' type='password' placeholder='(unchanged)'></label>"
 "<label>MQTT host <input id='n_mhost'></label>"
 "<label>MQTT port <input id='n_mport'></label>"
+"<label>MQTT over TLS <input type='checkbox' id='n_mtls' onchange='tlsport(this)'></label>"
 "<label>MQTT user <input id='n_muser'></label>"
 "<label>MQTT password <input id='n_mpass' type='password' placeholder='(unchanged)'></label>"
-"<label><span class='m'>WiFi changes apply on reboot; MQTT applies immediately.</span>"
+"<label><span class='m'>WiFi changes apply on reboot; MQTT applies immediately. "
+"With TLS the host must be the name on the broker's certificate, not an IP.</span>"
 "<span><button onclick='savenet()'>Save</button> "
 "<button onclick=\"act('mqtt_test')\">Test MQTT</button></span></label>"
 "<label>MQTT status <span id='mqtt' class='s'></span></label>"
@@ -291,10 +293,15 @@ static const char PAGE[] =
 "function refresh(){fetch('/api/state').then(r=>r.json()).then(render)}"
 "function loadnet(){fetch('/api/net').then(r=>r.json()).then(function(n){"
 "document.getElementById('n_ssid').value=n.wifi_ssid;document.getElementById('n_mhost').value=n.mqtt_host;"
-"document.getElementById('n_mport').value=n.mqtt_port;document.getElementById('n_muser').value=n.mqtt_user;});}"
+"document.getElementById('n_mport').value=n.mqtt_port;document.getElementById('n_muser').value=n.mqtt_user;"
+"document.getElementById('n_mtls').checked=!!n.mqtt_tls;});}"
+// Ticking TLS moves the standard port along (1883 <-> 8883); other ports stay.
+"function tlsport(c){var p=document.getElementById('n_mport');"
+"if(c.checked&&p.value=='1883')p.value='8883';else if(!c.checked&&p.value=='8883')p.value='1883';}"
 "function gv(id){return encodeURIComponent(document.getElementById(id).value)}"
 "function savenet(){var b='ssid='+gv('n_ssid')+'&pass='+gv('n_pass')+'&mhost='+gv('n_mhost')"
-"+'&mport='+gv('n_mport')+'&muser='+gv('n_muser')+'&mpass='+gv('n_mpass');"
+"+'&mport='+gv('n_mport')+'&muser='+gv('n_muser')+'&mpass='+gv('n_mpass')"
+"+'&mtls='+(document.getElementById('n_mtls').checked?1:0);"
 "fetch('/api/netset',{method:'POST',body:b}).then(r=>r.text()).then(function(t){alert(t);loadnet();});}"
 "function reboot(){if(!confirm('Reboot the clock?'))return;act('reboot');"
 "document.getElementById('status').textContent='rebooting...';"
@@ -512,8 +519,10 @@ static esp_err_t net_get(httpd_req_t *req)
     netcfg_get(&nc);
     char buf[256];
     int n = snprintf(buf, sizeof(buf),
-        "{\"wifi_ssid\":\"%s\",\"mqtt_host\":\"%s\",\"mqtt_port\":\"%s\",\"mqtt_user\":\"%s\"}",
-        nc.wifi_ssid, nc.mqtt_host, nc.mqtt_port, nc.mqtt_user);
+        "{\"wifi_ssid\":\"%s\",\"mqtt_host\":\"%s\",\"mqtt_port\":\"%s\",\"mqtt_user\":\"%s\","
+        "\"mqtt_tls\":%s}",
+        nc.wifi_ssid, nc.mqtt_host, nc.mqtt_port, nc.mqtt_user,
+        nc.mqtt_tls ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, buf, n);
     return ESP_OK;
@@ -549,13 +558,14 @@ static esp_err_t netset_post(httpd_req_t *req)
     int got = read_body(req, body, sizeof(body));
     if (got <= 0) { httpd_resp_sendstr(req, "no data"); return ESP_OK; }
 
-    char ssid[33], pass[65], mhost[64], mport[6], muser[33], mpass[65];
+    char ssid[33], pass[65], mhost[64], mport[6], muser[33], mpass[65], mtls[2];
     field(body, "ssid",  ssid,  sizeof(ssid));
     field(body, "pass",  pass,  sizeof(pass));
     field(body, "mhost", mhost, sizeof(mhost));
     field(body, "mport", mport, sizeof(mport));
     field(body, "muser", muser, sizeof(muser));
     field(body, "mpass", mpass, sizeof(mpass));
+    field(body, "mtls",  mtls,  sizeof(mtls));   // "1"/"0"; absent = unchanged
 
     bool wifi_changed = false;
     if (ssid[0]) {
@@ -564,7 +574,8 @@ static esp_err_t netset_post(httpd_req_t *req)
         wifi_changed = true;
     }
     netcfg_set_mqtt(mhost[0] ? mhost : NULL, mport[0] ? mport : NULL,
-                    muser, mpass[0] ? mpass : NULL);
+                    muser, mpass[0] ? mpass : NULL,
+                    mtls[0] ? (mtls[0] == '1') : -1);
     mqttctrl_reconnect();   // apply MQTT immediately
 
     httpd_resp_set_type(req, "text/plain");

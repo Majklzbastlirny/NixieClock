@@ -314,6 +314,18 @@ The **web login** is the exception to "NVS wins": `OTA_USERNAME` /
 and flashing, and a factory reset doesn't clear them. Leave either empty to turn
 the login off (the boot log then says `web login DISABLED`).
 
+**MQTT over TLS.** Tick *MQTT over TLS* on the web UI's Network page (or in the
+setup portal) to connect with `mqtts://` instead of plain `mqtt://`. Ticking it
+also moves port 1883 to 8883. The clock checks the broker's certificate against
+the CA bundle built into the firmware (Mozilla's list, so a Let's Encrypt or other
+public certificate works with nothing to upload), and checks that the host name
+matches. So the host must be the name on the certificate, not an IP address.
+Certificate dates are not checked, so a clock that boots without the right time
+still connects. The log (`GET /api/log`) has `heap connecting` / `heap connected`
+lines with free and lowest-ever free RAM; a TLS handshake needs roughly 40 KB.
+`MQTT_TLS` in `secrets.h` (1 = on) is the first-boot default, like the other
+MQTT settings.
+
 ### Build, flash, monitor
 
 Requires [PlatformIO](https://platformio.org/install) (ESP-IDF 5.5). It fetches
@@ -669,6 +681,19 @@ cp components/common/include/secrets.example.h components/common/include/secrets
 `OTA_PASSWORD` se berou vždy ze `secrets.h`, takže jejich změna znamená nový build
 a flash, a tovární reset je nesmaže. Když necháte jedno z nich prázdné,
 přihlášení se vypne (log při bootu pak hlásí `web login DISABLED`).
+
+**MQTT přes TLS.** Zaškrtněte *MQTT over TLS* na stránce Network ve webovém
+rozhraní (nebo v nastavovacím portálu) a hodiny se připojí přes `mqtts://` místo
+nešifrovaného `mqtt://`. Zaškrtnutí zároveň přepne port 1883 na 8883. Hodiny
+ověří certifikát brokeru proti sadě certifikačních autorit zabudované ve firmwaru
+(seznam Mozilly, takže certifikát od Let's Encrypt nebo jiné veřejné autority
+funguje bez nahrávání čehokoli) a zkontrolují, že sedí jméno hostitele. Host proto
+musí být jméno uvedené v certifikátu, ne IP adresa. Platnost certifikátu v čase se
+nekontroluje, takže se připojí i hodiny, které nastartují bez správného času. Log
+(`GET /api/log`) obsahuje řádky `heap connecting` / `heap connected` s volnou a
+nejnižší dosaženou volnou RAM; TLS handshake potřebuje zhruba 40 KB. `MQTT_TLS`
+v `secrets.h` (1 = zapnuto) je výchozí hodnota pro první boot, stejně jako ostatní
+nastavení MQTT.
 
 ### Sestavení, flashování, monitor
 

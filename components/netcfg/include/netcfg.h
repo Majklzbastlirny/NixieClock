@@ -22,6 +22,8 @@ typedef struct {
     char mqtt_port[6];
     char mqtt_user[33];
     char mqtt_pass[65];
+    bool mqtt_tls;          // true = mqtts:// (TLS, server cert checked against
+                            // the built-in CA bundle); false = plain mqtt://
 } netcfg_t;
 
 // Populate *out with the effective config (NVS overlaid on secrets.h fallback).
@@ -31,9 +33,10 @@ void netcfg_get(netcfg_t *out);
 // Returns true on a successful write.
 bool netcfg_set_wifi(const char *ssid, const char *pass);
 
-// Persist MQTT settings to NVS (any NULL field is left unchanged).
+// Persist MQTT settings to NVS (any NULL field is left unchanged; tls < 0
+// leaves the TLS flag unchanged, 0 = plain, 1 = TLS).
 bool netcfg_set_mqtt(const char *host, const char *port,
-                     const char *user, const char *pass);
+                     const char *user, const char *pass, int tls);
 
 // True if WiFi credentials have been stored in NVS (i.e. the device has been
 // provisioned at least once, as opposed to running on secrets.h defaults).

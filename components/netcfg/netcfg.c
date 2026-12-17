@@ -27,6 +27,9 @@ static const char *TAG = "netcfg";
 #ifndef MQTT_PASS
 #define MQTT_PASS ""
 #endif
+#ifndef MQTT_TLS
+#define MQTT_TLS  0      // 1 = mqtts:// (TLS); 0 = plain mqtt://
+#endif
 
 // Read one NVS string key into dst. `fallback` (secrets.h) is only used when
 // `use_fallback` is true — i.e. on a never-provisioned device. Once provisioned,
@@ -58,6 +61,13 @@ void netcfg_get(netcfg_t *out)
     load_str(h, "mqtt_user", MQTT_USER, fb, out->mqtt_user, sizeof(out->mqtt_user));
     load_str(h, "mqtt_pass", MQTT_PASS, fb, out->mqtt_pass, sizeof(out->mqtt_pass));
 
+    // TLS flag: a u8, absent on every device set up before it existed -> plain.
+    uint8_t tls = 0;
+    if (h && nvs_get_u8(h, "mqtt_tls", &tls) == ESP_OK)
+        out->mqtt_tls = (tls == 1);
+    else
+        out->mqtt_tls = fb && MQTT_TLS;
+
     if (h) nvs_close(h);
 }
 
@@ -79,12 +89,13 @@ bool netcfg_set_wifi(const char *ssid, const char *pass)
 }
 
 bool netcfg_set_mqtt(const char *host, const char *port,
-                     const char *user, const char *pass)
+                     const char *user, const char *pass, int tls)
 {
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return false;
     bool ok = put(h, "mqtt_host", host) && put(h, "mqtt_port", port) &&
               put(h, "mqtt_user", user) && put(h, "mqtt_pass", pass);
+    if (ok && tls >= 0) ok = (nvs_set_u8(h, "mqtt_tls", tls ? 1 : 0) == ESP_OK);
     if (ok) ok = (nvs_commit(h) == ESP_OK);
     nvs_close(h);
     return ok;

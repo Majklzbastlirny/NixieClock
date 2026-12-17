@@ -137,6 +137,8 @@ static const char FORM_HEAD[] =
 "<p class='m'>Optional MQTT (leave blank to keep current):</p>"
 "<label>MQTT host</label><input name='mhost'>"
 "<label>MQTT port</label><input name='mport' value='1883'>"
+"<label><input type='checkbox' name='mtls' value='1' style='width:auto'> MQTT over TLS "
+"<span class='m'>(usually port 8883; host = the name on the broker's certificate)</span></label>"
 "<label>MQTT user</label><input name='muser'>"
 "<label>MQTT pass</label><input name='mpass' type='password'>"
 "<button type='submit'>Save &amp; reboot</button></form>"
@@ -238,7 +240,7 @@ static esp_err_t save_post(httpd_req_t *req)
     body[got] = '\0';
 
     char ssid[33], ssid2[33], pass[65];
-    char mhost[64], mport[6], muser[33], mpass[65];
+    char mhost[64], mport[6], muser[33], mpass[65], mtls[2];
     field(body, "ssid",  ssid,  sizeof(ssid));
     field(body, "ssid2", ssid2, sizeof(ssid2));
     field(body, "pass",  pass,  sizeof(pass));
@@ -246,6 +248,7 @@ static esp_err_t save_post(httpd_req_t *req)
     field(body, "mport", mport, sizeof(mport));
     field(body, "muser", muser, sizeof(muser));
     field(body, "mpass", mpass, sizeof(mpass));
+    field(body, "mtls",  mtls,  sizeof(mtls));   // checkbox: absent = unticked
 
     const char *use_ssid = ssid2[0] ? ssid2 : ssid;   // typed SSID wins
     if (use_ssid[0] == '\0') {
@@ -255,7 +258,8 @@ static esp_err_t save_post(httpd_req_t *req)
 
     netcfg_set_wifi(use_ssid, pass);
     if (mhost[0])
-        netcfg_set_mqtt(mhost, mport[0] ? mport : "1883", muser, mpass);
+        netcfg_set_mqtt(mhost, mport[0] ? mport : "1883", muser, mpass,
+                        mtls[0] == '1');
 
     httpd_resp_set_type(req, "text/html");
     httpd_resp_send(req,

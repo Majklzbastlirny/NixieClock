@@ -19,6 +19,15 @@ pio run -t upload       # build + flash over USB (serial port, FTDI)
 pio device monitor      # serial @ 115200
 ```
 
+- **On this machine, run PlatformIO from Python 3.12:** `py -3.12 -m platformio run`
+  (same arguments as above). The `pio` on PATH is the Python 3.14 install. It
+  re-creates the ESP-IDF venv (`~/.platformio/penv/.espidf-5.5.3`) on 3.14, where
+  `pydantic-core` can't build, and CMake configure then fails. If that happened,
+  delete that venv and rebuild with 3.12.
+- **One PlatformIO package lock for all projects** (`~/.platformio/packages.lock`).
+  If another project's build is downloading a package, this build sits silently
+  after the "Processing esp32dev" line until that finishes. Downloads have no read
+  timeout. A clean build takes ~11 min.
 - **No auto-reset on the board.** Before `upload`, the user must hand-enter
   download mode: hold IO0, tap EN, release IO0. If you flash, tell them to do
   this first. "No serial data received" = they weren't in download mode (or a
@@ -36,7 +45,8 @@ pio device monitor      # serial @ 115200
   old `<hash>-dirty`; to flash an image that reports the new commit, commit first,
   then `rm -rf .pio/build/esp32dev` and rebuild.
 - 4 MB flash, custom `partitions.csv`: **dual-OTA** — two ~1.875 MB app slots
-  (`ota_0`/`ota_1`) + `otadata` + NVS + SPIFFS. App currently ~67% of a slot (1.31 MB).
+  (`ota_0`/`ota_1`) + `otadata` + NVS + SPIFFS. App currently ~71% of a slot
+  (1.39 MB, since the MQTT TLS client and CA bundle are linked in).
   Web-UI firmware upload (`POST /api/ota` in `webui.c`) streams a `.bin` into the
   spare slot via `esp_ota_*` and reboots into it; NVS (settings + creds, fixed at
   0x9000) is untouched. First flash after the repartition must still be over
@@ -187,6 +197,32 @@ melody** button. `alarm_is_snoozed()` feeds the colon cue (below).
   exclusively — an empty key means empty (blank MQTT host = no MQTT, client goes
   idle). Don't reintroduce unconditional fallback; it makes factory reset
   silently reconnect to the compiled-in network/broker.
+- **MQTT over TLS** (`mqtt_tls`):
+  - **Storage:** a u8 in the `net` NVS namespace beside the other MQTT creds, not
+    in `clock_settings_t`, so no schema bump. Absent = plain, so devices set up
+    before it stay plain. `MQTT_TLS` in `secrets.h` is the first-boot fallback.
+  - **Config:** `build_cfg()` builds `mqtts://` and sets `crt_bundle_attach =
+    esp_crt_bundle_attach` (full Mozilla bundle), or NULL for plain.
+    `esp_mqtt_set_config` copies that field, so the NULL is what clears it on a
+    TLS -> plain switch. A live switch needs no reboot: esp-mqtt rebuilds its
+    transport from the URI scheme in its INIT state, which `mqttctrl_reconnect()`
+    reaches.
+  - **Chain:** the bundle's verify callback checks only the TOPMOST cert the
+    server sends, and only when its sole flag is NOT_TRUSTED. So the server's chain
+    must end in a cert whose issuer is in the bundle. Let's Encrypt's Root YE is
+    not in the IDF 5.5.3 bundle. The broker's Caddy also sends YE cross-signed by
+    X2 and X2 cross-signed by X1, which is why it works; a trimmed chain would fail.
+  - **No date check:** `MBEDTLS_HAVE_TIME_DATE` is off, so cert dates aren't
+    checked and TLS doesn't depend on RTC/SNTP at boot. TLS 1.3 is off too, so the
+    broker must accept TLS 1.2.
+  - **Heap:** the log (`/api/log`) has `heap connecting|connected: free, min,
+    largest block`. Measured with WiFi + BLE up on plain MQTT: ~79 KB free, ~77 KB
+    largest block. A handshake needs ~40 KB, including one ~17 KB contiguous block
+    (static `SSL_IN_CONTENT_LEN` 16384). If that ever gets tight,
+    `CONFIG_MBEDTLS_DYNAMIC_BUFFER` is the lever. Transport failures log `esp-tls
+    0x.., tls stack -0x.., cert flags, errno`.
+  - **`POST /api/netset`** always writes `muser`, so a blank one clears the
+    username: scripted calls must resend it. `mtls` absent = TLS flag unchanged.
 - **Factory reset** (`netcfg_factory_reset`) erases NVS *and* sets the one-shot
   `net/provreq` flag so the next boot enters SoftAP regardless of the secrets.h
   fallback. Destructive actions (factory reset) require a token (`"RESET"`)

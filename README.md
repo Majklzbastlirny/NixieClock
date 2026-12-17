@@ -112,6 +112,12 @@ To set credentials without editing code (e.g. when lending the clock):
 WiFi/MQTT can also be changed live from the web UI's **Network** section (MQTT
 applies immediately; WiFi on next reboot).
 
+MQTT can run over **TLS** (`mqtts://`, usually port 8883): tick *MQTT over TLS*
+on the Network page or in the setup portal. The clock checks the broker's
+certificate against the CA bundle built into the firmware, so the host must be
+the name on that certificate, not an IP address. Details in
+[GUIDE.md](GUIDE.md) under *Credentials & provisioning*.
+
 ## Buttons
 
 | Button | Short press | Long hold |
