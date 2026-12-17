@@ -40,6 +40,14 @@ pio device monitor      # serial @ 115200
   `REQUIRES`, or editing an `idf_component.yml`, do `rm -rf .pio/build/esp32dev`
   then rebuild — otherwise you get bogus "No dependencies" + `fatal error: X.h:
   No such file` and managed components don't fetch.
+- **Stale CA bundle:** PlatformIO's `generate_mbedtls_bundle()` (espressif32
+  `builder/frameworks/espidf.py`) skips regenerating the bundle if
+  `.pio/build/esp32dev/x509_crt_bundle` already exists. So after changing any
+  cert-bundle setting or `certs/*.pem`, an incremental build reports SUCCESS but
+  keeps the OLD bundle. Delete the build dir (or at least `x509_crt_bundle` and
+  `x509_crt_bundle.S` in it) first. Check the result: the bundle starts with a u32
+  offset table (cert count = first u32 / 4), and each entry stores the subject
+  DER, so searching it for a name like `Root YE` works.
 - **Firmware version string is baked in at CMake configure time** (`git describe`,
   shown as `fw` in `/api/state`). An incremental build after a commit keeps the
   old `<hash>-dirty`; to flash an image that reports the new commit, commit first,
